@@ -42,3 +42,7 @@ See [docs/INSTALL-MANAGER.md](docs/INSTALL-MANAGER.md) for the manager install, 
 ```bash
 cd manager && python -m pytest
 ```
+
+## License
+
+[MIT](LICENSE)
