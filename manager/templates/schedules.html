@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_forms.html" import field %}
+{% block content %}
+<div class="page-head" {% if rows | selectattr('last_state', 'equalto', 'running') | list %}data-autorefresh="15"{% endif %}>
+  <h1>Schedules</h1>
+</div>
+<p class="muted">Run a test profile on generators again and again, for example to keep the FortiGate logs and FortiView populated.
+  A schedule skips its turn while its previous run is still going. Times are the manager's local time.</p>
+
+{% if rows %}
+<section class="card">
+  <table class="schedule-table">
+    <thead><tr><th>Schedule</th><th>When</th><th>Last run</th><th></th></tr></thead>
+    {% for s in rows %}
+    {% set ids = s.generator_ids | fromjson %}
+    <tr>
+      <td><b>{{ s.name }}</b> <span class="badge {{ 'succeeded' if s.enabled else 'queued' }}">{{ 'active' if s.enabled else 'paused' }}</span>
+        <div class="small">{{ s.profile_name or '(profile deleted)' }} on
+          {% if ids == 'all' %}all ready generators{% else %}{% for i in ids %}{{ gen_names.get(i, '(removed)') }}{{ ', ' if not loop.last }}{% else %}—{% endfor %}{% endif %}</div></td>
+      <td class="small">every {% if s.every_min % 60 == 0 %}{{ s.every_min // 60 }} h{% else %}{{ s.every_min }} min{% endif %},
+        {% if s.window_start %}{{ s.window_start }}–{{ s.window_end }}{% else %}all day{% endif %}
+        <div class="muted">next: {{ s.next_run_at | ts if s.enabled else 'paused' }}</div></td>
+      <td class="small">{% if s.last_run_id %}<a href="/results/{{ s.last_run_id }}">#{{ s.last_run_id }}</a>
+          <span class="badge {{ 'running' if s.last_state == 'running' else 'succeeded' }}">{{ s.last_state or 'deleted' }}</span>{% endif %}
+        <div class="muted">{{ s.last_message or 'not run yet' }}</div></td>
+      <td><div class="row-actions">
+        <a class="button" href="/schedules?edit={{ s.id }}#form">Edit</a>
+        <form method="post" action="/schedules/{{ s.id }}/run"><button>Run now</button></form>
+        <form method="post" action="/schedules/{{ s.id }}/{{ 'pause' if s.enabled else 'resume' }}"><button>{{ 'Pause' if s.enabled else 'Resume' }}</button></form>
+        <form method="post" action="/schedules/{{ s.id }}/delete" data-confirm="Delete the schedule “{{ s.name }}”? Past results are kept."><button class="danger">Delete</button></form>
+      </div></td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="small muted">Scheduled runs appear on the Results page with the schedule's name in front.</p>
+</section>
+{% endif %}
+
+<section class="card" id="form">
+  <h2>{{ 'Edit schedule' if edit_id else 'New schedule' }}</h2>
+  <form method="post" action="/schedules{% if edit_id %}/{{ edit_id }}{% endif %}">
+    <div class="grid2">
+      {{ field('name', 'Name', form, errors, 'e.g. Background traffic') }}
+      <label class="{{ 'has-error' if errors.profile_id }}">Test profile
+        <select name="profile_id">
+          {% for p in profiles %}<option value="{{ p.id }}" {% if p.id|string == form.profile_id|string %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+        </select>
+        {% if errors.profile_id %}<span class="error-text">{{ errors.profile_id }}</span>
+        {% else %}<span class="hint">Make profiles on <a href="/tests">Run tests</a> → Save as profile.</span>{% endif %}</label>
+      <label class="{{ 'has-error' if errors.every_min }}">Run every (minutes)
+        <input name="every_min" value="{{ form.every_min }}" list="every-choices" inputmode="numeric">
+        <datalist id="every-choices">{% for m in every_choices %}<option value="{{ m }}">{% endfor %}</datalist>
+        {% if errors.every_min %}<span class="error-text">{{ errors.every_min }}</span>
+        {% else %}<span class="hint">5 minutes to 7 days. Runs start on the interval: every 15 min → :00, :15, :30, :45.</span>{% endif %}</label>
+      <div class="{{ 'has-error' if errors.window }}">
+        <div class="label-text">Only between (optional)</div>
+        <div class="inline-form time-range">
+          <input name="window_start" value="{{ form.window_start }}" type="time" aria-label="Window start">
+          <span>and</span>
+          <input name="window_end" value="{{ form.window_end }}" type="time" aria-label="Window end">
+        </div>
+        {% if errors.window %}<span class="error-text">{{ errors.window }}</span>
+        {% else %}<span class="hint">Leave empty to run all day. 22:00 and 06:00 runs overnight.</span>{% endif %}
+      </div>
+    </div>
+
+    <h3>Generators</h3>
+    {% if errors.generators %}<div class="error-text">{{ errors.generators }}</div>{% endif %}
+    <label class="choice"><input type="checkbox" name="all_generators" value="1" {% if form.all_generators %}checked{% endif %} data-toggle="#sched-gens">
+      <b>All ready generators</b> <span class="hint">Includes generators added later.</span></label>
+    <div id="sched-gens" class="choice-list cols" {% if form.all_generators %}hidden{% endif %}>
+      {% for g in gens %}
+      <label class="choice"><input type="checkbox" name="generator_ids" value="{{ g.id }}" {% if g.id|string in form.generator_ids %}checked{% endif %}>
+        {{ g.name }} <span class="muted small">{{ g.fortigate }}{% if g.status != 'ready' %} · {{ g.status }}{% endif %}</span></label>
+      {% endfor %}
+    </div>
+
+    <label class="choice"><input type="checkbox" name="enabled" value="1" {% if form.enabled %}checked{% endif %}> Active
+      <span class="hint">Untick to save it paused.</span></label>
+    <div class="actions">
+      <button class="primary">{{ 'Save schedule' if edit_id else 'Create schedule' }}</button>
+      {% if edit_id %}<a class="button" href="/schedules">Cancel</a>{% endif %}
+    </div>
+  </form>
+</section>
+{% endblock %}

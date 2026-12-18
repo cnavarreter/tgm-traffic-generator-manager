@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Test content</h1>
+
+{% for kind, l in lists.items() %}
+<section class="card" id="{{ kind }}">
+  <div class="page-head">
+    <div>
+      <h2>{{ l.title }}</h2>
+      <p class="muted small">
+        {% if kind == 'webfilter' %}
+          {% for key, label in sources.items() %}{{ by_source[key] }} {{ label }}{{ ' · ' if not loop.last }}{% endfor %} · {{ groups | length }} groups
+        {% elif kind == 'antivirus' %}
+          {{ l['items'] | length }} files · {{ av_http }} over HTTP · {{ l['items'] | length - av_http }} over HTTPS
+        {% elif kind == 'ips' %}
+          {{ l['items'] | length }} signatures · {{ l['items'] | map(attribute='group') | unique | list | length }} families
+        {% else %}
+          {{ l['items'] | length }} applications · {{ l['items'] | sum(attribute='steps', start=[]) | length }} requests
+        {% endif %}
+        · {% if l.customized %}<b>edited in the portal</b>{% else %}default list{% endif %}
+      </p>
+    </div>
+    <div class="actions"><a class="button" href="/content/{{ kind }}.csv">Download CSV</a></div>
+  </div>
+  {% if l.errors %}
+  <div class="flash error">Not saved. Fix these lines:<ul>{% for e in l.errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <form method="post" action="/content/{{ kind }}" enctype="multipart/form-data">
+    <label>CSV: <code>{{ l.columns | join(',') }}</code>;
+      {% if kind == 'webfilter' %}source is <code>fortiguard-test</code> or <code>common</code>
+      {% elif kind == 'antivirus' %}format is {% for f in av_formats %}<code>{{ f }}</code>{{ ', ' if not loop.last }}{% endfor %}
+      {% elif kind == 'ips' %}location is <code>query</code>, <code>path</code> or <code>header</code>; payload is a query string, a <code>/path</code>, or a <code>Name: value</code> header
+      {% else %}one row per request; rows with the same app run in order; headers like <code>accept: application/json | x-a: b</code>{% endif %}
+      <textarea name="text" rows="{{ 16 if kind != 'antivirus' else 10 }}" spellcheck="false" wrap="off">{{ l.text }}</textarea></label>
+    <label>…or upload a CSV file <input type="file" name="csv_file" accept=".csv,text/csv"></label>
+    <div class="actions">
+      <button class="primary" name="action" value="save">Save list</button>
+      {% if l.customized %}<button name="action" value="reset" formnovalidate>Reset to default</button>{% endif %}
+      <span class="hint">
+        {% if kind == 'webfilter' %}Use http:// for categories: FortiGate rates HTTPS URLs by hostname only unless deep inspection is on.
+        {% elif kind == 'antivirus' %}HTTPS downloads are only scanned with deep inspection; keep HTTP rows to test the antivirus profile itself.
+        {% elif kind == 'ips' %}Benign payloads only — they match a signature but perform no real exploit. Needs an IPS profile and SSL deep inspection on the policy; a reset or drop counts as blocked.
+        {% else %}Any HTTP answer counts as allowed; resets, timeouts and replacement pages count as blocked.{% endif %}
+      </span>
+    </div>
+  </form>
+</section>
+{% endfor %}
+
+<section class="card" id="detection">
+  <h2>Block page detection</h2>
+  <p class="muted small">A response counts as <b>blocked</b> when its page contains one of these lines. FortiGate replacement messages differ between FortiOS versions and can be customized: copy a distinctive line from yours if results look wrong. A connection cut off after the request also counts as blocked.</p>
+  <form method="post" action="/content/detection">
+    <div class="grid2">
+      <label>Web filter block page, one per line
+        <textarea name="block_page_text" rows="4">{{ detection.block_page_text }}</textarea></label>
+      <label>Web filter warning page, one per line
+        <textarea name="warn_page_text" rows="4">{{ detection.warn_page_text }}</textarea></label>
+      <label>Antivirus block page, one per line
+        <textarea name="av_block_page_text" rows="4">{{ detection.av_block_page_text }}</textarea></label>
+      <label>Application control block page, one per line
+        <textarea name="app_block_page_text" rows="4">{{ detection.app_block_page_text }}</textarea></label>
+      <label>IPS block/redirect page, one per line (optional — IPS usually just resets)
+        <textarea name="ips_block_page_text" rows="4">{{ detection.ips_block_page_text }}</textarea></label>
+      <label>IPS target URL — where signature-matching payloads are sent (the response is ignored; it must traverse an IPS-enabled policy)
+        <input name="ips_target_url" value="{{ detection.ips_target_url }}" inputmode="url"></label>
+      <label>Delay between requests (ms)
+        <input name="request_delay_ms" value="{{ detection.request_delay_ms }}" inputmode="numeric"></label>
+    </div>
+    <div class="actions"><button class="primary">Save detection</button></div>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% macro field(name, label, form, errors, hint='', type='text', placeholder='') %}
+<label class="{{ 'has-error' if errors.get(name) }}">{{ label }}
+  <input name="{{ name }}" type="{{ type }}" value="{{ form.get(name, '') if type != 'password' else '' }}" placeholder="{{ placeholder }}">
+  {% if errors.get(name) %}<span class="error-text">{{ errors[name] }}</span>{% elif hint %}<span class="hint">{{ hint }}</span>{% endif %}
+</label>
+{% endmacro %}
+
+{% macro network_fields(form, errors) %}
+<div class="grid2">
+  {{ field('mgmt_subnet', 'Management subnet', form, errors, 'Isolated network shared by the manager and all generators') }}
+  {{ field('manager_mgmt_ip', "Manager's management IP", form, errors, 'Generators download packages and time from this address') }}
+  {{ field('data_subnet', 'Data subnet', form, errors, 'Network behind each FortiGate') }}
+  {{ field('default_gateway', 'Default gateway', form, errors, 'FortiGate address on the data subnet; editable per generator') }}
+  {{ field('default_dns', 'Default DNS', form, errors, 'Usually the FortiGate; editable per generator') }}
+</div>
+{% endmacro %}
+
+{% macro generator_login_fields(form, errors, has_gen_password) %}
+<div class="grid2">
+  {{ field('gen_username', 'User name', form, errors, 'Must exist on every generator and be allowed to use sudo') }}
+  {{ field('gen_password', 'Default password', form, errors,
+           'Stored encrypted. Leave empty to keep the saved password.' if has_gen_password else 'Stored encrypted; used only for the first connection',
+           type='password', placeholder='••••••••' if has_gen_password else '') }}
+</div>
+{% endmacro %}
+
+{% macro job_state(state) %}<span class="badge {{ state }}">{{ state }}</span>{% endmacro %}

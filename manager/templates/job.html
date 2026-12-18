@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_forms.html" import job_state %}
+{% macro body() %}
+<div class="card">
+  <div class="job-head">
+    <h1>{{ job.title }}</h1>
+    <span id="job-state">{{ job_state(job.state) }}</span>
+  </div>
+  <p class="muted small">Job #{{ job.id }} · started by {{ job.username or 'system' }} · {{ job.created | ts }} · <span id="job-elapsed"></span></p>
+  <pre class="log" id="job-log" data-job="{{ job.id }}"></pre>
+  <div class="actions"><a class="button" href="{{ back }}">Back</a></div>
+</div>
+{% endmacro %}
+{% block content %}{{ body() }}{% endblock %}
+{% block narrow %}{{ body() }}{% endblock %}

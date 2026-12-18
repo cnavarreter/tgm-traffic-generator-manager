@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% set heads = {'webfilter': ('Category', 'URL', 'block page category'), 'antivirus': ('File', 'URL', 'virus name'),
+                'appcontrol': ('Application', 'First URL', 'which request was blocked'),
+                'ips': ('Signature', 'Request URL', 'reset or drop detail')} %}
+{% block content %}
+<div class="page-head" {% if run.state == 'running' %}data-autorefresh="3"{% endif %}>
+  <div>
+    <h1>Run #{{ run.id }} <span class="badge {{ 'running' if run.state == 'running' else 'succeeded' }}">{{ run.state }}</span></h1>
+    <p class="muted small">{{ run.title }} · started {{ run.created | ts }} by {{ run.username }}
+      {% if run.finished %} · finished {{ run.finished | ts }}{% endif %}
+      · {{ source_modes[volume.source_mode] }}{% if volume.repeat > 1 %} · {{ volume.repeat }} rounds{% endif %}{% if volume.parallel > 1 %} · {{ volume.parallel }} in parallel{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="button" href="/results/{{ run.id }}.csv">Download CSV</a>
+    <a class="button primary-link" href="/tests">New test</a>
+  </div>
+</div>
+
+<section class="card">
+  <div class="run-progress">
+    <div><span class="muted small">Progress</span> <b>{{ done }} / {{ expected }}</b></div>
+    <div class="progress"><div style="width: {{ (100 * done / expected) | round | int if expected else 0 }}%"></div></div>
+  </div>
+  <h2>Generators</h2>
+  <table class="gen-table">
+    <thead><tr><th>Generator</th><th class="num">Source IPs</th><th>State</th>{% for s in sections %}<th>{{ s.title }}</th>{% endfor %}<th></th></tr></thead>
+    {% for g in gens %}
+    <tr>
+      <td>{{ g.gen_name }}</td>
+      <td class="num">{{ g.sources or 1 }}</td>
+      <td><span class="badge {{ g.state }}">{{ g.state }}</span></td>
+      {% for s in sections %}
+      <td class="small">{% for v in s.verdicts %}{% set n = s.per_gen.get(g.gen_name, {}).get(v) %}{% if n %}<span class="v-{{ v }}">{{ n }} {{ v | replace('_', ' ') }}</span> {% endif %}{% endfor %}</td>
+      {% endfor %}
+      <td class="small">{% if g.job_id %}<a href="/jobs/{{ g.job_id }}?back=/results/{{ run.id }}">live log</a>{% endif %}
+        {% if g.message %}<span class="text-err">{{ g.message }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if sections | length > 1 %}
+<nav class="section-links">{% for s in sections %}<a href="#{{ s.type }}">{{ s.title }}</a>{% endfor %}</nav>
+{% endif %}
+
+{% for s in sections %}
+{% set h = heads[s.type] %}
+<section class="card" id="{{ s.type }}">
+  <div class="page-head">
+    <div>
+      <h2>{{ s.title }}{% if s.filter %} · only “{{ s.filter | replace('_', ' ') }}”{% endif %}</h2>
+      <p class="muted small">{{ s.done }} / {{ s.expected }} results
+        {% if s.type == 'webfilter' and s.options.mode %} · {{ s.options.mode }} · {{ s.options.sources | join(', ') }}
+        {% elif s.type == 'antivirus' and s.options.schemes %} · {{ s.options.schemes | join(', ') | upper }}{% endif %}</p>
+    </div>
+  </div>
+  <div class="verdict-chips">
+    {% for v in s.verdicts %}
+    <a class="chip {{ 'selected' if s.filter == v }}" href="?verdict={{ '' if s.filter == v else s.type ~ ':' ~ v }}#{{ s.type }}"
+       title="{{ 'Show all' if s.filter == v else 'Show only these' }}">
+      <span class="v-{{ v }}">{{ s.totals[v] }}</span> {{ v | replace('_', ' ') }}</a>
+    {% endfor %}
+  </div>
+  {% if s.rows %}
+  <table class="matrix">
+    <thead><tr><th>{{ h[0] }}</th><th>{{ h[1] }}</th>
+      {% for g in gens %}<th class="center">{{ g.gen_name }}</th>{% endfor %}</tr></thead>
+    {% for row in s.rows %}
+    <tr>
+      <td><div>{{ row.category }}</div><div class="hint">{% if s.type == 'webfilter' %}{{ row.group }} · {{ row.category_id }}{% if row.source == 'common' %} · common site{% endif %}{% else %}{{ row.group }}{% endif %}</div></td>
+      <td class="url"><code>{{ row.item }}</code></td>
+      {% for g in gens %}
+        {% set c = row.summary.get(g.gen_name) %}
+        <td class="center">{% if c %}{% for v, n in c.counts %}<span class="verdict v-{{ v }}" title="{{ c.detail }}{% if c.time_ms %} · {{ c.time_ms }} ms{% endif %}{% if c.sources | length > 1 %} · from {{ c.sources | length }} source IPs{% elif c.sources %} · from {{ c.sources[0] }}{% endif %}">{{ v | replace('_', ' ') }}{% if c.n > 1 %} ×{{ n }}{% endif %}</span> {% endfor %}{% else %}<span class="muted">…</span>{% endif %}</td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="hint">Hover a result for details ({{ h[2] }}, HTTP code, time).</p>
+  {% elif run.state == 'running' %}
+  <p class="muted">Waiting for results…</p>
+  {% else %}
+  <p class="muted">No results{% if s.filter %} with this verdict{% endif %}.</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

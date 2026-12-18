@@ -1,0 +1,11 @@
+name,format,url
+eicar.com,com,http://secure.eicar.org/eicar.com
+eicar.com.txt,txt,http://secure.eicar.org/eicar.com.txt
+eicar_com.zip,zip,http://secure.eicar.org/eicar_com.zip
+eicar_com2.zip,zip2,http://secure.eicar.org/eicar_com2.zip
+eicar.com (wicar),com,http://malware.wicar.org/data/eicar.com
+eicar.com,com,https://secure.eicar.org/eicar.com
+eicar.com.txt,txt,https://secure.eicar.org/eicar.com.txt
+eicar_com.zip,zip,https://secure.eicar.org/eicar_com.zip
+eicar_com2.zip,zip2,https://secure.eicar.org/eicar_com2.zip
+eicar_com.zip (ikarus),zip,https://www.ikarussecurity.com/wp-content/downloads/eicar_com.zip

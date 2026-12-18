@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_generators.html" import gen_status %}
+{% block content %}
+<div class="page-head">
+  <h1>Generators</h1>
+  <div class="actions">
+    <a class="button" href="/generators/bulk">Bulk add</a>
+    <a class="button primary-link" href="/generators/new">Add generator</a>
+  </div>
+</div>
+{% if blocker %}<div class="flash warn">{{ blocker }} Check works already; Deploy needs it.</div>{% endif %}
+
+{% if rows %}
+<form method="post" action="/generators/action" class="card" {% if busy %}data-autorefresh="4"{% endif %}>
+  <div class="actions table-actions">
+    <button name="action" value="check">Check selected</button>
+    <button name="action" value="deploy" class="primary">Deploy selected</button>
+    <span class="sep"></span>
+    <button name="action" value="check_all">Check all</button>
+    <button name="action" value="deploy_all" data-confirm="Deploy all {{ rows | length }} generators?">Deploy all</button>
+    {% if outdated %}<button name="action" value="update_outdated" class="primary">Update outdated ({{ outdated | length }})</button>{% endif %}
+    <span class="hint">{{ rows | length }} generator(s){% if busy %} · refreshing while jobs run{% endif %}</span>
+  </div>
+  <table class="gen-table">
+    <thead><tr>
+      <th class="cb"><input type="checkbox" data-select-all aria-label="Select all"></th>
+      <th>Name</th><th>FortiGate</th><th>Management IP</th><th>Data IP</th><th>Status</th><th>Version</th><th>Last check</th>
+    </tr></thead>
+    {% for g in rows %}
+    <tr>
+      <td class="cb"><input type="checkbox" name="ids" value="{{ g.id }}" aria-label="Select {{ g.name }}"></td>
+      <td><a href="/generators/{{ g.id }}">{{ g.name }}</a></td>
+      <td>{{ g.fortigate or '—' }}</td>
+      <td><code>{{ g.mgmt_ip }}</code></td>
+      <td><code>{{ g.data_ip }}</code>{% set n_extra = (g.extra_ips.split(',') | select | list | length) if g.extra_ips else 0 %}{% if n_extra %} <span class="muted small" title="{{ g.extra_ips | replace(',', ' ') }}">+{{ n_extra }} IPs</span>{% endif %}</td>
+      <td>{% if g.last_job_id %}<a href="/jobs/{{ g.last_job_id }}?back=/generators">{{ gen_status(g.status) }}</a>{% else %}{{ gen_status(g.status) }}{% endif %}</td>
+      <td>{{ g.version or '—' }}{% if g in outdated %} <span class="badge queued" title="The manager is version {{ version }}. Deploy again to update.">outdated</span>{% endif %}</td>
+      <td class="small">
+        {% if g.last_check %}
+          {% set items = g.last_check | fromjson %}
+          {% set fails = items | selectattr('level', 'equalto', 'fail') | list %}
+          {% if fails %}<span class="text-err">{{ fails | length }} failed</span>{% else %}<span class="text-ok">passed</span>{% endif %}
+          <span class="muted">· {{ g.last_check_at | ts }}</span>
+        {% else %}<span class="muted">never</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</form>
+{% else %}
+<section class="card empty">
+  <p>No generators yet.</p>
+  <p class="small">Create the VMs in Fabric Studio with Debian 13, SSH and the user <code>{{ settings.gen_username }}</code>, set their IPs, then add them here.</p>
+  <div class="actions center-actions">
+    <a class="button" href="/generators/bulk">Bulk add</a>
+    <a class="button primary-link" href="/generators/new">Add generator</a>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

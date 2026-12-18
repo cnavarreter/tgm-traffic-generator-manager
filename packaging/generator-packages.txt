@@ -1,0 +1,20 @@
+# Packages installed on every traffic generator (spec §7.2).
+# One package per line; blank lines and comments are ignored.
+
+# Base
+openssh-server
+sudo
+ca-certificates
+chrony
+openssl
+
+# Test runner (Python standard library only)
+python3
+iproute2
+curl
+bind9-dnsutils
+iputils-ping
+jq
+
+# Generator web page
+nginx

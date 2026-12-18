@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Bulk add generators</h1>
+<section class="card">
+  <p class="muted">One generator per line: <code>name,fortigate,mgmt_ip,data_ip,gateway,dns,extra_ips,data_subnet</code>. The header line is optional; empty gateway or DNS use the defaults ({{ settings.default_gateway }} / {{ settings.default_dns }}). <code>extra_ips</code> is optional: ranges like <code>192.168.100.121-130</code>; separate several with <code>;</code>. <code>data_subnet</code> is optional: only for a FortiGate whose network differs from {{ settings.data_subnet }}; an empty gateway then becomes the same host number in that subnet.</p>
+  <form method="post" action="/generators/bulk" enctype="multipart/form-data">
+    <label>Paste rows
+      <textarea name="text" rows="10" spellcheck="false" placeholder="{{ example }}">{{ text }}</textarea>
+    </label>
+    <label>…or upload a CSV file <input type="file" name="csv_file" accept=".csv,text/csv,text/plain"></label>
+    <div class="actions">
+      <a class="button" href="/generators">Cancel</a>
+      <button name="action" value="preview">Check rows</button>
+      {% if rows %}<button name="action" value="save" class="primary" {{ '' if valid else 'disabled' }}>Save {{ rows | length }} generator(s)</button>{% endif %}
+    </div>
+  </form>
+</section>
+
+{% if rows is not none %}
+<section class="card">
+  <h2>{% if valid %}All {{ rows | length }} rows are valid{% elif rows %}Fix the rows marked in red{% else %}No rows found{% endif %}</h2>
+  {% if rows %}
+  <table>
+    <thead><tr><th>Line</th><th>Name</th><th>FortiGate</th><th>Management IP</th><th>Data IP</th><th>Gateway</th><th>DNS</th><th>Extra IPs</th><th>Data subnet</th></tr></thead>
+    {% for r in rows %}
+    <tr class="{{ 'row-error' if r.errors }}">
+      <td>{{ r.line }}</td>
+      {% for f in ['name', 'fortigate', 'mgmt_ip', 'data_ip', 'gateway', 'dns', 'extra_ips', 'data_subnet'] %}
+      <td>{{ (r.clean[f] | ips if f == 'extra_ips' and not r.errors.get(f) else r.clean[f]) or '—' }}{% if r.errors.get(f) %}<span class="error-text">{{ r.errors[f] }}</span>{% endif %}</td>
+      {% endfor %}
+    </tr>
+    {% if r.errors.get('row') %}<tr class="row-error"><td></td><td colspan="6"><span class="error-text">{{ r.errors.row }}</span></td></tr>{% endif %}
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Runtime data / secrets (never commit these)
+data/
+etc/
+srv/
+*.sqlite
+*.sqlite3
+*.db
+*.enc
+*.key
+*.pem
+id_ed25519*
+id_rsa*
+.env
+.env.*
+
+# Build artifacts
+dist/
+*.tar.gz
+
+# OS
+.DS_Store

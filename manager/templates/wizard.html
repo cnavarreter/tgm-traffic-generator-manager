@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_forms.html" import field, network_fields, generator_login_fields, job_state %}
+{% block title %}Setup · TGM{% endblock %}
+{% block narrow %}
+<div class="card wizard">
+  <h1>First-time setup</h1>
+  <ol class="steps">
+    {% for name in steps %}
+    <li class="{{ 'done' if loop.index < step else ('current' if loop.index == step) }}">
+      <span class="num">{{ loop.index }}</span>{{ name }}
+    </li>
+    {% endfor %}
+  </ol>
+
+  {% if step == 1 %}
+  <h2>Set your admin password</h2>
+  <p class="muted">Replace the one-time password printed by the installer.</p>
+  <form method="post" action="/wizard/1">
+    <label class="{{ 'has-error' if errors.password }}">New password
+      <input name="password" type="password" autocomplete="new-password" required autofocus>
+      {% if errors.password %}<span class="error-text">{{ errors.password }}</span>{% else %}<span class="hint">At least 10 characters</span>{% endif %}
+    </label>
+    <label>Repeat new password <input name="confirm" type="password" autocomplete="new-password" required></label>
+    <div class="actions"><button class="primary">Save and continue</button></div>
+  </form>
+
+  {% elif step == 2 %}
+  <h2>Networks</h2>
+  <p class="muted">You assign every IP address. These values are the defaults and the checks used when you add generators.</p>
+  <form method="post" action="/wizard/2">
+    {{ network_fields(form, errors) }}
+    <p class="hint">Saving also updates the manager's firewall and time server for the management subnet.</p>
+    <div class="actions"><button class="primary">Save and continue</button></div>
+  </form>
+
+  {% elif step == 3 %}
+  <h2>Generator login</h2>
+  <p class="muted">The account the manager uses the first time it connects to a new generator. After that, each generator switches to key-based login.</p>
+  <form method="post" action="/wizard/3">
+    {{ generator_login_fields(form, errors, has_gen_password) }}
+    <div class="actions">
+      <a class="button" href="/wizard/2">Back</a>
+      <button class="primary">Save and continue</button>
+    </div>
+  </form>
+
+  {% elif step == 4 %}
+  <h2>Package repository</h2>
+  <p class="muted">Generators have no internet for software, so the manager downloads Debian packages now and serves them on the management network.</p>
+  {% if manifest %}
+    <div class="flash ok">Repository ready: {{ manifest.package_count }} packages, {{ manifest.size_bytes | mb }}, version {{ manifest.version }}.</div>
+  {% elif repo_jobs and repo_jobs[0].state in ('queued', 'running') %}
+    <div class="flash warn">Build in progress. <a href="/jobs/{{ repo_jobs[0].id }}?back=/wizard/4">Watch progress</a></div>
+  {% elif repo_jobs and repo_jobs[0].state == 'failed' %}
+    <div class="flash error">The last build failed. <a href="/jobs/{{ repo_jobs[0].id }}?back=/wizard/4">See the log</a>, then try again.</div>
+  {% endif %}
+  <p class="small muted">Packages: {{ packages | join(', ') }}</p>
+  <div class="actions">
+    <a class="button" href="/wizard/3">Back</a>
+    <form method="post" action="/wizard/4/build" class="inline">
+      <button class="{{ '' if manifest else 'primary' }}">{{ 'Rebuild repository' if manifest else 'Build repository' }}</button>
+    </form>
+    <form method="post" action="/wizard/4/finish" class="inline">
+      <button class="primary" {{ '' if manifest else 'disabled' }}>Finish setup</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+<form method="post" action="/logout" class="center"><button class="link">Sign out</button></form>
+{% endblock %}

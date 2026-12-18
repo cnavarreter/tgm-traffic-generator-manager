@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Sign in · TGM{% endblock %}
+{% block narrow %}
+<div class="card login">
+  <h1>TGM</h1>
+  <p class="muted" style="margin-top:-8px">Traffic Generator Manager</p>
+  <p class="muted">Sign in to manage generators and tests.</p>
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  <form method="post" action="/login">
+    <label>User name <input name="username" value="{{ username or 'admin' }}" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required autofocus></label>
+    <button class="primary">Sign in</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_forms.html" import job_state %}
+{% block content %}
+<h1>Packages</h1>
+<section class="card">
+  <h2>Generator package repository</h2>
+  {% if manifest %}
+  <table class="kv">
+    <tr><th>Version</th><td>{{ manifest.version }}</td></tr>
+    <tr><th>Debian</th><td>{{ manifest.suite }} ({{ manifest.arch }})</td></tr>
+    <tr><th>Packages (with dependencies)</th><td>{{ manifest.package_count }}</td></tr>
+    <tr><th>Size</th><td>{{ manifest.size_bytes | mb }}</td></tr>
+    <tr><th>Address for generators</th><td><code>http://{{ settings.manager_mgmt_ip or '&lt;manager&gt;' }}/debian</code></td></tr>
+  </table>
+  {% else %}
+  <div class="flash warn">The repository has not been built yet. Generators cannot be deployed until it exists.</div>
+  {% endif %}
+  <form method="post" action="/packages/build" class="actions">
+    <button class="primary">{{ 'Rebuild repository' if manifest else 'Build repository' }}</button>
+    <span class="hint">Downloads the latest Debian packages over the manager's internet connection. Takes a few minutes.</span>
+  </form>
+</section>
+
+<div class="grid2">
+  <section class="card">
+    <h2>Installed on every generator</h2>
+    <ul class="pkg-list">{% for p in packages %}<li><code>{{ p }}</code></li>{% endfor %}</ul>
+  </section>
+  <section class="card">
+    <h2>Build history</h2>
+    {% if builds %}
+    <table>
+      {% for j in builds %}
+      <tr><td><a href="/jobs/{{ j.id }}?back=/packages">Build #{{ j.id }}</a></td><td>{{ job_state(j.state) }}</td><td class="muted small">{{ j.created | ts }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted">No builds yet.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

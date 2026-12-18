@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_forms.html" import job_state %}
+{% block content %}
+<h1>Activity log</h1>
+<section class="card">
+  <h2>Jobs</h2>
+  {% if job_rows %}
+  <table>
+    <thead><tr><th>#</th><th>Job</th><th>State</th><th>By</th><th>Started</th><th>Finished</th></tr></thead>
+    {% for j in job_rows %}
+    <tr><td>{{ j.id }}</td><td><a href="/jobs/{{ j.id }}?back=/activity">{{ j.title }}</a></td><td>{{ job_state(j.state) }}</td>
+        <td>{{ j.username or '—' }}</td><td class="small">{{ j.started | ts }}</td><td class="small">{{ j.finished | ts }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No jobs yet.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Actions</h2>
+  <table>
+    <thead><tr><th>Time</th><th>User</th><th>Action</th><th>Detail</th></tr></thead>
+    {% for a in rows %}
+    <tr><td class="small">{{ a.ts | ts }}</td><td>{{ a.username or '—' }}</td><td>{{ a.action }}</td><td class="small muted detail">{{ a.detail or '' }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

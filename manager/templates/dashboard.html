@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% from "_forms.html" import job_state %}
+{% block content %}
+<h1>Dashboard</h1>
+<div class="tiles">
+  <div class="tile">
+    <div class="label">Generators</div>
+    <div class="value">{{ gen_total }}</div>
+    <div class="muted small">
+      {% if gen_total %}{% for status, n in gen_counts | dictsort %}{{ n }} {{ status }}{{ ' · ' if not loop.last }}{% endfor %}
+      {% else %}<a href="/generators/new">Add the first one</a>{% endif %}
+    </div>
+  </div>
+  <div class="tile">
+    <div class="label">Package repository</div>
+    {% if manifest %}
+      <div class="value ok">Ready</div><div class="muted small">{{ manifest.package_count }} packages · {{ manifest.version }}</div>
+    {% else %}
+      <div class="value warn">Not built</div><div class="muted small"><a href="/packages">Build it</a></div>
+    {% endif %}
+  </div>
+  <div class="tile">
+    <div class="label">Networks</div>
+    <div class="value small-value">{{ settings.mgmt_subnet }}</div>
+    <div class="muted small">data {{ settings.data_subnet }} · gw {{ settings.default_gateway }}</div>
+  </div>
+</div>
+
+{% if outdated %}
+<div class="flash warn">{{ outdated | length }} generator(s) run an older version than the manager ({{ version }}).
+  <a href="/generators">Update outdated</a></div>
+{% endif %}
+
+<section class="card" data-chart>
+  <div class="chart-head">
+    <h2>Test results over time</h2>
+    <form method="get" action="/" class="inline-form chart-filters">
+      <select name="days" aria-label="Period" onchange="this.form.submit()">
+        {% for d, label in [(1, 'Last 24 hours'), (7, 'Last 7 days'), (30, 'Last 30 days')] %}
+        <option value="{{ d }}" {% if days == d %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <select name="test" aria-label="Test" onchange="this.form.submit()"><option value="">All tests</option>
+        {% for k, v in test_types.items() %}<option value="{{ k }}" {% if chart_filters.test == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+      <select name="fortigate" aria-label="FortiGate" onchange="this.form.submit()"><option value="">All FortiGates</option>
+        {% for f in fortigates %}<option {% if chart_filters.fortigate == f %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
+      <noscript><button>Show</button></noscript>
+    </form>
+  </div>
+  <div class="schedule-line small muted">
+    {% if active_schedules %}{{ active_schedules | length }} active schedule(s){% if next_run %} · next run {{ next_run | ts }}{% endif %} · <a href="/schedules">Schedules</a>
+    {% else %}No active schedules. <a href="/schedules">Create one</a> to keep traffic flowing.{% endif %}
+  </div>
+  {% if chart.total %}
+  <p class="small"><b>{{ chart.total }}</b> results{% for r in chart.rows %} · <span class="verdict-dot vd-{{ r.verdict }}"></span>{{ r.total }} {{ r.verdict | replace('_', ' ') }}{% endfor %}</p>
+  <div class="chart-tip small" data-tip hidden></div>
+  <div class="multiples">
+    {% for r in chart.rows %}
+    <div class="mrow">
+      <div class="mlabel"><span class="verdict-dot vd-{{ r.verdict }}"></span>{{ r.verdict | replace('_', ' ') | capitalize }}<br>
+        <span class="muted small">peak {{ r.max }}</span></div>
+      <div class="mbars">
+        {% for v in r['values'] %}
+        <div class="mcol" tabindex="0" data-bar="{{ chart.labels[loop.index0] }}: {{ v }} {{ r.verdict | replace('_', ' ') }}"
+             title="{{ chart.labels[loop.index0] }}: {{ v }} {{ r.verdict | replace('_', ' ') }}">
+          <div class="mbar vd-{{ r.verdict }}" style="height: {{ (100 * v / r.max) | round(1) if v else 0 }}%"></div></div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+    <div class="mrow axis">
+      <div class="mlabel"></div>
+      <div class="mbars">{% for l in chart.labels %}<div class="mcol tick">{% if loop.first or loop.last or (chart.labels | length <= 8) or loop.index0 % (6 if chart.hourly else 5) == 0 %}{{ l }}{% endif %}</div>{% endfor %}</div>
+    </div>
+  </div>
+  <p class="hint">Each row has its own scale (see its peak), so small counts such as errors stay visible.</p>
+  <details class="small"><summary>Table</summary>
+    <table class="data-table"><thead><tr><th>{{ 'Hour' if chart.hourly else 'Day' }}</th>{% for r in chart.rows %}<th class="num">{{ r.verdict | replace('_', ' ') }}</th>{% endfor %}</tr></thead>
+      {% for l in chart.labels %}{% set i = loop.index0 %}<tr><td>{{ l }}</td>{% for r in chart.rows %}<td class="num">{{ r['values'][i] }}</td>{% endfor %}</tr>{% endfor %}
+    </table>
+  </details>
+  {% else %}
+  <p class="muted">No results in this period{% if chart_filters.test or chart_filters.fortigate %} for this filter{% endif %}. <a href="/tests">Run tests</a></p>
+  {% endif %}
+</section>
+
+<div class="grid2">
+  <section class="card">
+    <h2>Recent jobs</h2>
+    {% if recent_jobs %}
+    <table>
+      {% for j in recent_jobs %}
+      <tr><td><a href="/jobs/{{ j.id }}">{{ j.title }}</a></td><td>{{ job_state(j.state) }}</td><td class="muted small">{{ j.created | ts }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted">No jobs yet.</p>{% endif %}
+  </section>
+  <section class="card">
+    <h2>Recent activity</h2>
+    <table>
+      {% for a in activity %}
+      <tr><td>{{ a.action }}</td><td class="muted small">{{ a.username or '—' }}</td><td class="muted small">{{ a.ts | ts }}</td></tr>
+      {% endfor %}
+    </table>
+    <p><a href="/activity">Full activity log</a></p>
+  </section>
+</div>
+{% endblock %}

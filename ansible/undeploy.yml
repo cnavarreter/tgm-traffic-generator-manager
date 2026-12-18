@@ -1,0 +1,144 @@
+# Decommission a generator (spec §6.1): reverse what deploy.yml set up, over SSH,
+# so the VM can be repurposed. Variables come from the per-job inventory written by
+# the portal (manager/app/generators.py: _prepare_run) -- the same inventory as deploy.
+#
+# Order matters: everything that needs sudo runs first; the manager's SSH key and the
+# passwordless-sudo file are removed LAST, since removing them ends the manager's access.
+# Non-essential reverts use failed_when:false so a partly-configured or container box
+# still reaches the final "write result" task (that task is what tells the portal the
+# decommission succeeded and the generator may be dropped).
+- name: Decommission generator
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # --- 1. Extra source IPs: stop the service, drop the unit, remove the live addresses
+    - name: Stop and disable the extra source IP service
+      ansible.builtin.systemd:
+        name: trafficgen-extra-ips
+        state: stopped
+        enabled: false
+        daemon_reload: true
+      failed_when: false
+
+    - name: Remove the extra source IPs currently on the data interface
+      ansible.builtin.shell: |
+        set -u
+        CONF=/opt/trafficgen/extra-ips.conf
+        [ -f "$CONF" ] || exit 0
+        data_ip=$(awk '$1 == "data" {print $2}' "$CONF")
+        dev=$(ip -o -4 addr show | awk -v ip="$data_ip" '{split($4, a, "/"); if (a[1] == ip) print $2}' | head -1)
+        [ -n "$dev" ] || exit 0
+        grep -v '^data ' "$CONF" | grep -v '^$' | while read -r cidr; do
+          ip addr del "$cidr" dev "$dev" 2>/dev/null || true
+        done
+      args:
+        executable: /bin/sh
+      failed_when: false
+      changed_when: true
+
+    - name: Remove the extra source IP service unit
+      ansible.builtin.file:
+        path: /etc/systemd/system/trafficgen-extra-ips.service
+        state: absent
+      register: unit_removed
+      failed_when: false
+
+    - name: Reload systemd after removing the unit
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: unit_removed is changed
+      failed_when: false
+
+    # --- 2. Agent files and the generator web page
+    - name: Remove the generator folder
+      ansible.builtin.file:
+        path: /opt/trafficgen
+        state: absent
+      failed_when: false
+
+    - name: Remove the generator web page
+      ansible.builtin.file:
+        path: /var/www/html/index.html
+        state: absent
+      failed_when: false
+
+    # --- 3. apt: restore the VM's own package sources
+    - name: Restore the original apt sources
+      ansible.builtin.shell: |
+        set -u
+        D=/etc/apt/sources.list.d/disabled-by-trafficgen
+        rm -f /etc/apt/sources.list.d/trafficgen.list
+        [ -d "$D" ] || exit 0
+        if [ -f "$D/sources.list.orig" ]; then
+          mv -f "$D/sources.list.orig" /etc/apt/sources.list
+        fi
+        for f in "$D"/*; do
+          [ -e "$f" ] || continue
+          mv -f "$f" /etc/apt/sources.list.d/
+        done
+        rmdir "$D" 2>/dev/null || true
+      args:
+        executable: /bin/sh
+      failed_when: false
+      changed_when: true
+
+    # --- 4. Time sync: drop the manager time source, re-enable the public pools
+    - name: Remove the manager time source
+      ansible.builtin.file:
+        path: /etc/chrony/sources.d/trafficgen.sources
+        state: absent
+      failed_when: false
+
+    - name: Re-enable the public NTP pools
+      ansible.builtin.replace:
+        path: /etc/chrony/chrony.conf
+        regexp: '^#(pool|server) '
+        replace: '\1 '
+      failed_when: false
+
+    - name: Restart time sync
+      ansible.builtin.service:
+        name: chrony
+        state: restarted
+      failed_when: false
+
+    # --- 5. SSH: re-enable password login (removes the manager-only restriction)
+    - name: Re-enable SSH password login
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/90-trafficgen.conf
+        state: absent
+      register: sshd_conf
+      failed_when: false
+
+    - name: Reload SSH
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded
+      when: sshd_conf is changed
+      failed_when: false
+
+    # --- 6. LAST: remove the manager's foothold (passwordless sudo, then the SSH key).
+    # become still works after the sudoers file is gone because the inventory also
+    # carries the login password (ansible_become_password).
+    - name: Remove passwordless sudo for {{ ansible_user }}
+      ansible.builtin.file:
+        path: /etc/sudoers.d/trafficgen
+        state: absent
+      failed_when: false
+
+    - name: Remove the manager's SSH key
+      ansible.builtin.lineinfile:
+        path: "~{{ ansible_user }}/.ssh/authorized_keys"
+        line: "{{ manager_pubkey }}"
+        state: absent
+      become: false
+      failed_when: false
+
+    - name: Report decommission result to the portal
+      ansible.builtin.copy:
+        dest: "{{ result_file }}"
+        mode: "0600"
+        content: "{{ {'decommissioned': True, 'name': gen_name} | to_nice_json }}"
+      delegate_to: localhost
+      become: false

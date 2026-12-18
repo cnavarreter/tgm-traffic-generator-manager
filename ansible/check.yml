@@ -1,0 +1,69 @@
+# Check a generator without changing anything (spec §5.3).
+# Uses only `raw`, so it works before Python is installed on the generator.
+# Writes a JSON result to {{ result_file }} on the manager; the portal turns it
+# into a pass/fail list (manager/app/generators.py: evaluate_check).
+- name: Check generator
+  hosts: all
+  gather_facts: false
+  vars:
+    facts_script: |
+      echo "os=$(. /etc/os-release 2>/dev/null; echo "$ID $VERSION_ID")"
+      echo "addrs=$(ip -o -4 addr show 2>/dev/null | awk '$2 != "lo" {print $2"="$4}' | tr '\n' ' ')"
+      echo "default=$(ip -4 route show default 2>/dev/null | head -1)"
+      echo "defaults=$(ip -4 route show default 2>/dev/null | wc -l)"
+      echo "route_out=$(ip -4 route get 1.1.1.1 2>/dev/null | head -1)"
+      echo "resolv=$(awk '/^nameserver/ {print $2}' /etc/resolv.conf 2>/dev/null | tr '\n' ' ')"
+      echo "dns=$(getent ahostsv4 wfurltest.fortiguard.com 2>/dev/null | awk 'NR==1 {print $1}')"
+      echo "inet=$(timeout 5 bash -c 'exec 3<>/dev/tcp/wfurltest.fortiguard.com/443' 2>/dev/null && echo ok || echo fail)"
+      echo "inet_ip=$(timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' 2>/dev/null && echo ok || echo fail)"
+      echo "repo=$(timeout 3 bash -c 'exec 3<>/dev/tcp/{{ manager_ip }}/80' 2>/dev/null && echo ok || echo fail)"
+      echo "python=$(command -v python3 || echo none)"
+      echo "virt=$(systemd-detect-virt 2>/dev/null || echo unknown)"
+  tasks:
+    - name: Management network reaches SSH
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 22
+        timeout: 5
+      delegate_to: localhost
+      register: tcp22
+      ignore_errors: true
+
+    - name: SSH login
+      ansible.builtin.raw: echo login-ok
+      register: login
+      ignore_errors: true
+      ignore_unreachable: true
+      when: tcp22 is succeeded
+
+    - name: Administrator rights (sudo)
+      ansible.builtin.raw: id -u
+      become: true
+      register: sudo_check
+      ignore_errors: true
+      ignore_unreachable: true
+      when: "'login-ok' in (login.stdout | default(''))"
+
+    - name: Collect network facts
+      ansible.builtin.raw: "{{ facts_script }}"
+      args:
+        executable: /bin/bash
+      register: facts
+      ignore_errors: true
+      ignore_unreachable: true
+      when: "'login-ok' in (login.stdout | default(''))"
+
+    - name: Save result for the portal
+      ansible.builtin.copy:
+        dest: "{{ result_file }}"
+        mode: "0600"
+        content: "{{ result | to_nice_json }}"
+      vars:
+        result:
+          tcp22: "{{ tcp22 is succeeded }}"
+          ssh: "{{ 'login-ok' in (login.stdout | default('')) }}"
+          ssh_error: "{{ login.msg | default('') }}"
+          sudo: "{{ (sudo_check.stdout | default('')) | trim == '0' }}"
+          facts: "{{ facts.stdout | default('') }}"
+      delegate_to: localhost
+      become: false

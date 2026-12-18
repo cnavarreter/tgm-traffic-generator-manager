@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% from "_generators.html" import gen_status %}
+{% block content %}
+<h1>Run tests</h1>
+{% for r in running %}
+<div class="flash info">Test run <a href="/results/{{ r.id }}">#{{ r.id }} · {{ r.title }}</a> is still running.</div>
+{% endfor %}
+
+{% if outdated %}
+<div class="flash warn">{{ outdated | length }} generator(s) run an older version ({{ outdated | map(attribute='name') | join(', ') }}); newer test options may fail there.
+  <a href="/generators">Update outdated</a></div>
+{% endif %}
+
+<section class="card profile-bar">
+  <form method="get" action="/tests" class="inline-form">
+    <label>Profile
+      <select name="profile" onchange="this.form.submit()">
+        <option value="">— choose a saved profile —</option>
+        {% for p in profiles %}<option value="{{ p.id }}" {% if p.id == profile_id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+      </select></label>
+    <noscript><button>Load</button></noscript>
+  </form>
+  {% for p in profiles if p.id == profile_id %}
+  <span class="hint">{{ p.note or 'Saved ' ~ (p.updated | ts) }}</span>
+  <form method="post" action="/profiles/{{ p.id }}/delete" data-confirm="Delete the profile “{{ p.name }}”?">
+    <button class="link danger-link">Delete profile</button></form>
+  {% endfor %}
+</section>
+
+<form method="post" action="/tests/run" id="run-tests">
+<section class="card">
+  <h2>1. Tests</h2>
+  <p class="muted small">Tick one or more. Each test runs with sensible defaults; open <b>Customize</b> only to change what it does.</p>
+  {% if errors.tests %}<div class="error-text">{{ errors.tests }}</div>{% endif %}
+
+  {# ---------------------------------------------------------------- web filtering #}
+  <div class="test-option" data-test="webfilter">
+    <div class="test-head">
+      <label class="choice"><input type="checkbox" name="tests" value="webfilter" {% if 'webfilter' in form.tests %}checked{% endif %}>
+        <b>Web filtering</b>
+        <span class="hint">Requests URLs by FortiGuard category: allowed, blocked or warning.</span></label>
+    </div>
+    {% for key in ('sources', 'groups') %}{% if errors[key] %}<div class="error-text">{{ errors[key] }}</div>{% endif %}{% endfor %}
+    <details class="customize" {% if open_panels.webfilter %}open{% endif %}>
+      <summary><span class="customize-link">Customize</span> <span class="test-summary" data-summary></span></summary>
+      <div class="customize-body">
+        <h3>URL sources</h3>
+        <div class="choice-list">
+          {% for key, label in sources.items() %}
+          <label class="choice"><input type="checkbox" name="sources" value="{{ key }}" data-label="{{ label }}" {% if key in form.sources %}checked{% endif %}>
+            {{ label }}
+            <span class="hint">{% if key == 'fortiguard-test' %}wfurltest.fortiguard.com, one page per category; safe to open.{% else %}Real sites per category (adult, liable and security-risk groups use test pages only).{% endif %}
+              {{ counts[(key, 'quick')] }} URLs quick · {{ counts[(key, 'full')] }} full</span></label>
+          {% endfor %}
+        </div>
+        <h3>Amount</h3>
+        <div class="choice-list inline">
+          <label class="choice"><input type="radio" name="mode" value="quick" data-label="Quick" {% if form.mode == 'quick' %}checked{% endif %}> Quick <span class="hint">one URL per category</span></label>
+          <label class="choice"><input type="radio" name="mode" value="full" data-label="Full" {% if form.mode == 'full' %}checked{% endif %}> Full <span class="hint">every URL in the list</span></label>
+        </div>
+        <h3>Category groups</h3>
+        <table class="compact">
+          <thead><tr><th class="cb"><input type="checkbox" data-select-all="groups" aria-label="Select all groups" checked></th><th>Group</th><th>Categories</th></tr></thead>
+          {% for g, n in groups %}
+          <tr><td class="cb"><input type="checkbox" name="groups" value="{{ g }}" aria-label="{{ g }}" {% if g in form.groups %}checked{% endif %}></td>
+            <td>{{ g }}</td><td class="muted">{{ n }}</td></tr>
+          {% endfor %}
+        </table>
+        <p class="hint">Edit the URL list and block page detection on <a href="/content#webfilter">Test content</a>.</p>
+      </div>
+    </details>
+  </div>
+
+  {# ---------------------------------------------------------------- antivirus #}
+  <div class="test-option" data-test="antivirus">
+    <div class="test-head">
+      <label class="choice"><input type="checkbox" name="tests" value="antivirus" {% if 'antivirus' in form.tests %}checked{% endif %}>
+        <b>Antivirus</b>
+        <span class="hint">Downloads the harmless EICAR test file: blocked or not detected.</span></label>
+    </div>
+    {% for key in ('schemes', 'formats') %}{% if errors[key] %}<div class="error-text">{{ errors[key] }}</div>{% endif %}{% endfor %}
+    <details class="customize" {% if open_panels.antivirus %}open{% endif %}>
+      <summary><span class="customize-link">Customize</span> <span class="test-summary" data-summary></span></summary>
+      <div class="customize-body">
+        <h3>Protocol</h3>
+        <div class="choice-list inline">
+          <label class="choice"><input type="checkbox" name="schemes" value="http" data-label="HTTP" {% if 'http' in form.schemes %}checked{% endif %}> HTTP
+            <span class="hint">{{ scheme_counts.http }} files · scanned with any inspection mode</span></label>
+          <label class="choice"><input type="checkbox" name="schemes" value="https" data-label="HTTPS" {% if 'https' in form.schemes %}checked{% endif %}> HTTPS
+            <span class="hint">{{ scheme_counts.https }} files · scanned only with deep inspection</span></label>
+        </div>
+        <h3>File formats</h3>
+        <div class="choice-list inline">
+          {% for key, label in av_formats.items() %}
+          <label class="choice"><input type="checkbox" name="formats" value="{{ key }}" data-label="{{ label }}" {% if key in form.formats %}checked{% endif %}> {{ label }}
+            <span class="hint">{{ av_counts[key] }} files</span></label>
+          {% endfor %}
+        </div>
+        <p class="hint">Edit the download list on <a href="/content#antivirus">Test content</a>.</p>
+      </div>
+    </details>
+  </div>
+
+  {# ---------------------------------------------------------------- application control #}
+  <div class="test-option" data-test="appcontrol">
+    <div class="test-head">
+      <label class="choice"><input type="checkbox" name="tests" value="appcontrol" {% if 'appcontrol' in form.tests %}checked{% endif %}>
+        <b>Application control</b>
+        <span class="hint">Opens popular applications with a few real requests each: allowed or blocked.</span></label>
+    </div>
+    {% if errors.apps %}<div class="error-text">{{ errors.apps }}</div>{% endif %}
+    <details class="customize" {% if open_panels.appcontrol %}open{% endif %}>
+      <summary><span class="customize-link">Customize</span> <span class="test-summary" data-summary></span></summary>
+      <div class="customize-body">
+        <h3>Applications</h3>
+        <table class="compact">
+          <thead><tr><th class="cb"><input type="checkbox" data-select-all="apps" aria-label="Select all applications" checked></th>
+            <th>Application</th><th>Category</th><th class="num">Requests</th></tr></thead>
+          {% for a in apps %}
+          <tr><td class="cb"><input type="checkbox" name="apps" value="{{ a.app }}" aria-label="{{ a.app }}" {% if a.app in form.apps %}checked{% endif %}></td>
+            <td>{{ a.app }}</td><td class="muted">{{ a.category }}</td>
+            <td class="num small muted" title="{{ a.steps | map(attribute='url') | join('\n') }}">{{ a.steps | length }}</td></tr>
+          {% endfor %}
+        </table>
+        <p class="hint">The FortiGate names applications from its own signatures; its application control log is the final word. Edit the list on <a href="/content#appcontrol">Test content</a>.</p>
+      </div>
+    </details>
+  </div>
+
+  <div class="test-option" data-test="ips">
+    <div class="test-head">
+      <label class="choice"><input type="checkbox" name="tests" value="ips" {% if 'ips' in form.tests %}checked{% endif %}>
+        <b>IPS</b>
+        <span class="hint">Sends benign signature-matching requests (SQLi, XSS, traversal, Shellshock&hellip;): blocked means the IPS caught it.</span></label>
+    </div>
+    {% if errors.families %}<div class="error-text">{{ errors.families }}</div>{% endif %}
+    <details class="customize" {% if open_panels.ips %}open{% endif %}>
+      <summary><span class="customize-link">Customize</span> <span class="test-summary" data-summary></span></summary>
+      <div class="customize-body">
+        <h3>Attack families</h3>
+        <table class="compact">
+          <thead><tr><th class="cb"><input type="checkbox" data-select-all="families" aria-label="Select all families" checked></th>
+            <th>Family</th><th class="num">Signatures</th></tr></thead>
+          {% for f in ips_families %}
+          <tr><td class="cb"><input type="checkbox" name="families" value="{{ f }}" aria-label="{{ f }}" {% if f in form.families %}checked{% endif %}></td>
+            <td>{{ f }}</td><td class="num small muted">{{ ips_counts[f] }}</td></tr>
+          {% endfor %}
+        </table>
+        <p class="hint">Payloads go to the IPS target set on <a href="/content#ips">Test content</a>; needs an IPS profile and SSL deep inspection on the policy they traverse. The FortiGate IPS log is the final word.</p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<section class="card">
+  <h2>2. Generators</h2>
+  {% if errors.generators %}<div class="error-text">{{ errors.generators }}</div>{% endif %}
+  {% if gens %}
+  <table class="gen-table">
+    <thead><tr><th class="cb"><input type="checkbox" data-select-all="generator_ids" aria-label="Select all"></th>
+      <th>Name</th><th>FortiGate</th><th>Data IP</th><th class="num">Source IPs</th><th>Status</th></tr></thead>
+    {% for g in gens %}
+    <tr>
+      <td class="cb"><input type="checkbox" name="generator_ids" value="{{ g.id }}" aria-label="Select {{ g.name }}"
+        {% if g.status != 'ready' %}disabled{% elif g.id|string in form.generator_ids %}checked{% endif %}></td>
+      <td><a href="/generators/{{ g.id }}">{{ g.name }}</a></td>
+      <td>{{ g.fortigate or '—' }}</td>
+      <td><code>{{ g.data_ip }}</code></td>
+      <td class="num" {% if g.extra_ips %}title="{{ g.data_ip }}, {{ g.extra_ips | ips }}"{% endif %}>{{ gen_sources[g.id] }}</td>
+      <td>{{ gen_status(g.status) }}{% if g.status != "ready" %} <span class="muted small">deploy first</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No generators yet. <a href="/generators/new">Add one</a>, then Check and Deploy it.</p>
+  {% endif %}
+
+  <div class="test-option volume-option" data-test="volume">
+    <div class="test-head"><b>Sources and volume</b>
+      <span class="hint">How many client addresses each generator uses, and how much traffic it sends.</span></div>
+    {% for key in ('repeat', 'parallel', 'sample') %}{% if errors[key] %}<div class="error-text">{{ errors[key] }}</div>{% endif %}{% endfor %}
+    <details class="customize" {% if open_panels.volume %}open{% endif %}>
+      <summary><span class="customize-link">Customize</span> <span class="test-summary" data-summary></span></summary>
+      <div class="customize-body">
+        <h3>Source IPs</h3>
+        <div class="choice-list">
+          {% for key, label in source_modes.items() %}
+          <label class="choice"><input type="radio" name="source_mode" value="{{ key }}" data-label="{{ label }}" {% if form.source_mode == key %}checked{% endif %}> {{ label }}
+            <span class="hint">{% if key == 'rotate' %}Each request comes from the next address: more clients in the FortiGate logs, same number of requests.
+              {% elif key == 'each' %}Every address runs the whole test: requests × number of source IPs.
+              {% else %}Ignore the extra source IPs.{% endif %}</span></label>
+          {% endfor %}
+        </div>
+        <p class="hint">Extra source IPs are set per generator (Generators → edit → Extra source IPs) and added by Deploy.</p>
+        <div class="grid2">
+          <label>Repeat <input name="repeat" value="{{ form.repeat }}" inputmode="numeric" data-volume="repeat">
+            <span class="hint">Run the selected lists this many times (1–100).</span></label>
+          <label>Parallel requests <input name="parallel" value="{{ form.parallel }}" inputmode="numeric" data-volume="parallel">
+            <span class="hint">Requests in flight at once per generator (1–20).</span></label>
+          <label>Random pick <input name="sample" value="{{ form.sample }}" inputmode="numeric" data-volume="sample">
+            <span class="hint">Pick this many random items from each selected list every run; 0 = all. Varies what scheduled runs send.</span></label>
+        </div>
+      </div>
+    </details>
+  </div>
+</section>
+
+<div class="actions">
+  <button class="primary" name="action" value="start">Start</button>
+  <span class="hint">Each generator runs the ticked tests one after another ({{ settings.request_delay_ms }} ms between requests{% if settings.rate_limit_per_min != '0' %}, at most {{ settings.rate_limit_per_min }} per minute{% endif %}). Results appear live.</span>
+</div>
+
+<section class="card save-profile">
+  <h2>Save as profile</h2>
+  <p class="muted small">Keeps the tests, Customize choices and volume (not the generators) under a name, for later runs and for <a href="/schedules">schedules</a>. An existing name is overwritten.</p>
+  <div class="inline-form">
+    <label class="{{ 'has-error' if errors.profile_name }}">Name
+      <input name="profile_name" value="{% for p in profiles if p.id == profile_id %}{{ p.name }}{% endfor %}" maxlength="60">
+      {% if errors.profile_name %}<span class="error-text">{{ errors.profile_name }}</span>{% endif %}</label>
+    <button name="action" value="save_profile">Save profile</button>
+  </div>
+</section>
+</form>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_generators.html" import gen_fields with context %}
+{% block content %}
+<h1>Add generator</h1>
+<section class="card">
+  <form method="post" action="/generators/new">
+    {{ gen_fields(form, errors) }}
+    <div class="actions">
+      <a class="button" href="/generators">Cancel</a>
+      <button class="primary">Add generator</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

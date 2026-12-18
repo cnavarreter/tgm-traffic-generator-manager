@@ -1,0 +1,18 @@
+[Unit]
+Description=Traffic generator manager portal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=trafficgen
+Group=trafficgen
+EnvironmentFile=/etc/trafficgen/manager.env
+WorkingDirectory=/opt/trafficgen-manager/manager
+ExecStart=/opt/trafficgen-manager/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=3
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

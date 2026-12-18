@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head" {% if busy %}data-autorefresh="5"{% endif %}>
+  <h1>Results</h1>
+  <div class="actions"><a class="button primary-link" href="/tests">Run tests</a></div>
+</div>
+<form method="get" action="/results" class="card filter-bar">
+  <label>Test <select name="test"><option value="">All tests</option>
+    {% for k, v in test_types.items() %}<option value="{{ k }}" {% if filters.test == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+  <label>FortiGate <select name="fortigate"><option value="">All</option>
+    {% for f in fortigates %}<option {% if filters.fortigate == f %}selected{% endif %}>{{ f }}</option>{% endfor %}</select></label>
+  <label>Generator <select name="generator"><option value="">All</option>
+    {% for n in gen_names %}<option {% if filters.generator == n %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+  <label>From <input type="date" name="from" value="{{ filters['from'] }}"></label>
+  <label>To <input type="date" name="to" value="{{ filters.to }}"></label>
+  <button>Filter</button>
+  {% if filtered %}<a href="/results">Clear</a>{% endif %}
+  <a class="button" href="/results.csv?{{ query }}">Download CSV</a>
+</form>
+{% if filtered %}<p class="muted small">Showing runs with matching results. The CSV holds only the matching results.</p>{% endif %}
+
+{% if runs %}
+<section class="card">
+  <table class="gen-table">
+    <thead><tr><th>Run</th><th>Test</th><th>Started</th><th>By</th><th>State</th>
+      <th>Results</th></tr></thead>
+    {% for r in runs %}
+    <tr>
+      <td><a href="/results/{{ r.id }}">#{{ r.id }}</a></td>
+      <td><a href="/results/{{ r.id }}">{{ r.title }}</a></td>
+      <td class="small">{{ r.created | ts }}</td>
+      <td class="small">{{ r.username }}</td>
+      <td><span class="badge {{ 'running' if r.state == 'running' else 'succeeded' }}">{{ r.state }}</span></td>
+      <td class="small">{% for t in r.types %}{% set c = r.type_counts.get(t, {}) %}
+        <div>{% if r.types | length > 1 %}<span class="muted">{{ test_types[t] }}:</span> {% endif %}
+          {% for v, n in c | dictsort %}<span class="v-{{ v }}">{{ n }} {{ v | replace('_', ' ') }}</span>{{ ' · ' if not loop.last }}{% else %}<span class="muted">{{ 'waiting' if r.state == 'running' else 'no results' }}</span>{% endfor %}</div>
+      {% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+{% else %}
+<section class="card empty">
+  <p>{{ 'No runs match these filters.' if filtered else 'No test runs yet.' }}</p>
+  <div class="actions center-actions"><a class="button primary-link" href="/tests">Run the first test</a></div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_generators.html" import gen_status, gen_fields with context %}
+{% from "_forms.html" import job_state %}
+{% block content %}
+<div class="page-head" {% if busy %}data-autorefresh="4"{% endif %}>
+  <div>
+    <h1>{{ gen.name }} {{ gen_status(gen.status) }}</h1>
+    <p class="muted small">Hostname <code>{{ gen.hostname }}</code> · behind {{ gen.fortigate or '—' }} · data {{ gen.data_ip }}{% if gen.data_subnet %} in {{ gen.data_subnet }}{% endif %}{% if gen.extra_ips %} + {{ gen.extra_ips | ips }}{% endif %} · version {{ gen.version or '—' }}{% if gen.deployed_at %} · deployed {{ gen.deployed_at | ts }}{% endif %}</p>
+  </div>
+  <div class="actions">
+    <form method="post" action="/generators/{{ gen.id }}/check" class="inline"><button {{ 'disabled' if busy }}>Check</button></form>
+    <form method="post" action="/generators/{{ gen.id }}/deploy" class="inline"><button class="primary" {{ 'disabled' if busy }}>{{ 'Deploy again' if gen.status == 'ready' else 'Deploy' }}</button></form>
+  </div>
+</div>
+{% if busy and gen.last_job_id %}<div class="flash warn">{{ gen.status | capitalize }}… <a href="/jobs/{{ gen.last_job_id }}?back=/generators/{{ gen.id }}">Watch progress</a></div>{% endif %}
+
+<section class="card">
+  <h2>Check results{% if gen.last_check_at %} <span class="muted small">· {{ gen.last_check_at | ts }}</span>{% endif %}</h2>
+  {% if check %}
+  <table class="checks">
+    {% for c in check %}
+    <tr class="check-{{ c.level }}">
+      <td class="check-icon">{{ {'ok': '✓', 'warn': '!', 'fail': '✗'}[c.level] }}</td>
+      <td>{{ c.name }}</td>
+      <td class="small">{{ c.detail }}{% if c.hint and c.level != 'ok' %}<span class="hint">{{ c.hint }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">Not checked yet. Click <b>Check</b> to test reachability, login, IPs, gateway, DNS and internet through the FortiGate without changing anything.</p>{% endif %}
+</section>
+
+{% if deploy %}
+<section class="card">
+  <h2>Last deploy</h2>
+  <table class="kv">
+    <tr><th>Version</th><td>{{ deploy.version }}</td></tr>
+    <tr><th>System</th><td>{{ deploy.os }} ({{ deploy.virtualization }})</td></tr>
+    <tr><th>Self-test</th><td><pre class="inline-pre">{{ deploy.selftest }}</pre></td></tr>
+  </table>
+</section>
+{% endif %}
+
+<div class="grid2">
+  <section class="card">
+    <h2>Settings</h2>
+    <form method="post" action="/generators/{{ gen.id }}">
+      {{ gen_fields(form, errors) }}
+      <div class="actions"><button class="primary" {{ 'disabled' if busy }}>Save</button></div>
+    </form>
+  </section>
+  <section class="card">
+    <h2>History</h2>
+    {% if history %}
+    <table>
+      {% for j in history %}
+      <tr><td><a href="/jobs/{{ j.id }}?back=/generators/{{ gen.id }}">{{ j.title }}</a></td><td>{{ job_state(j.state) }}</td><td class="small muted">{{ j.created | ts }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted">No jobs yet.</p>{% endif %}
+    <h2 class="spaced">Remove</h2>
+    <form method="post" action="/generators/{{ gen.id }}/decommission" data-confirm="Decommission {{ gen.name }}? This connects over SSH and cleans the VM (removes the agent, the extra source IPs, the manager's key and passwordless sudo, and restores apt/time/password login), then removes it from the portal. Past results are kept.">
+      <button class="danger" {{ 'disabled' if busy }}>Decommission &amp; remove</button>
+    </form>
+    <p class="small muted" style="margin:8px 0 4px">Cleans the VM over SSH first, then removes it. Use the option below if the VM is already gone or unreachable.</p>
+    <form method="post" action="/generators/{{ gen.id }}/delete" data-confirm="Remove {{ gen.name }} from the portal only? The VM is left as-is.">
+      <button class="danger-ghost" {{ 'disabled' if busy }}>Remove from portal only</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

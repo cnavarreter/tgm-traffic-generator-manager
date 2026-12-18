@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_forms.html" import network_fields, generator_login_fields, field %}
+{% block content %}
+<h1>Settings</h1>
+
+<section class="card">
+  <h2>Networks</h2>
+  <form method="post" action="/settings/network">
+    {{ network_fields(form, errors) }}
+    <div class="actions"><button class="primary">Save networks</button>
+      <span class="hint">Changing the management subnet also updates the firewall and time server.</span></div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Generator login</h2>
+  <p class="muted">Used only for the first connection to a new generator.</p>
+  <form method="post" action="/settings/generator-login">
+    {{ generator_login_fields(form, errors, has_gen_password) }}
+    <div class="actions"><button class="primary">Save login</button></div>
+  </form>
+</section>
+
+<section class="card" id="limits">
+  <h2>Limits and data</h2>
+  <form method="post" action="/settings/limits">
+    <div class="grid2">
+      {{ field('rate_limit_per_min', 'Requests per minute per generator', form, errors,
+               'Cap on top of the pause between requests, for parallel runs and schedules. 0 = no limit.') }}
+      {{ field('retention_days', 'Keep results and job logs (days)', form, errors,
+               'Older test runs, results and job logs are deleted automatically every hour.') }}
+    </div>
+    <div class="actions"><button class="primary">Save limits</button></div>
+  </form>
+</section>
+
+<section class="card" id="password">
+  <h2>Your password</h2>
+  <form method="post" action="/settings/password">
+    <div class="grid2">
+      <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+      <span></span>
+      <label>New password <input name="password" type="password" autocomplete="new-password" required>
+        <span class="hint">At least 10 characters</span></label>
+      <label>Repeat new password <input name="confirm" type="password" autocomplete="new-password" required></label>
+    </div>
+    <div class="actions"><button class="primary">Change password</button></div>
+  </form>
+</section>
+{% endblock %}

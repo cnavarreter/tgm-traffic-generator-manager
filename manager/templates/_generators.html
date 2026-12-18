@@ -1,0 +1,15 @@
+{% from "_forms.html" import field %}
+{% macro gen_status(status) %}<span class="badge gen-{{ status }}">{{ status }}</span>{% endmacro %}
+
+{% macro gen_fields(form, errors) %}
+<div class="grid2">
+  {{ field('name', 'Name', form, errors, 'As in your diagram, e.g. partnera_client. Hostname becomes partnera-client') }}
+  {{ field('fortigate', 'Behind FortiGate', form, errors, 'e.g. partnera; used for grouping and reports') }}
+  {{ field('mgmt_ip', 'Management IP', form, errors, 'In ' ~ settings.mgmt_subnet) }}
+  {{ field('data_ip', 'Data IP', form, errors, 'Address on the FortiGate side') }}
+  {{ field('data_subnet', 'Data subnet', form, errors, 'Leave empty for the default (' ~ settings.data_subnet ~ '); set it when this FortiGate uses another network, e.g. 192.168.50.0/24', placeholder=settings.data_subnet) }}
+  {{ field('gateway', 'Gateway', form, errors, 'Leave empty for the default: ' ~ settings.default_gateway ~ ', or the same host number in another data subnet (e.g. 192.168.50.254)') }}
+  {{ field('dns', 'DNS', form, errors, 'Leave empty for the default (' ~ settings.default_dns ~ ')') }}
+</div>
+{{ field('extra_ips', 'Extra source IPs (optional)', form, errors, 'More client addresses for test traffic, e.g. 192.168.100.111-120, 192.168.100.130. Must be unused addresses in this generator\'s data subnet. Deploy adds them to the data interface.') }}
+{% endmacro %}

@@ -1,0 +1,275 @@
+# Deploy (or re-deploy) a generator (spec §6). Safe to run again.
+# Variables come from the per-job inventory written by the portal
+# (manager/app/generators.py: _prepare_run).
+- name: Deploy generator
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # --- 1. Package source: the manager only (generators have no internet for software)
+    - name: Point apt at the manager's repository and install Python
+      ansible.builtin.raw: |
+        set -e
+        mkdir -p /etc/apt/sources.list.d/disabled-by-trafficgen
+        for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+          [ -e "$f" ] || continue
+          [ "$(basename "$f")" = trafficgen.list ] && continue
+          mv "$f" /etc/apt/sources.list.d/disabled-by-trafficgen/
+        done
+        if [ -s /etc/apt/sources.list ]; then
+          mv /etc/apt/sources.list /etc/apt/sources.list.d/disabled-by-trafficgen/sources.list.orig
+        fi
+        echo "deb [trusted=yes] {{ repo_url }} ./" > /etc/apt/sources.list.d/trafficgen.list
+        apt-get update -o Acquire::Languages=none
+        if ! command -v python3 >/dev/null; then
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3
+        fi
+      args:
+        executable: /bin/sh
+      changed_when: true
+
+    - name: Gather facts
+      ansible.builtin.setup:
+        gather_subset: [min, virtual]
+
+    # --- 2. Identity
+    - name: Set hostname
+      ansible.builtin.hostname:
+        name: "{{ gen_hostname }}"
+        use: debian
+
+    - name: Hostname in /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: '^127\.0\.1\.1\s'
+        line: "127.0.1.1 {{ gen_hostname }}"
+
+    # --- 3. Packages
+    # apt-get directly: Ansible's apt module needs python3-apt, which the offline repository
+    # built by older managers does not contain.
+    - name: Install generator packages
+      ansible.builtin.shell: |
+        set -e
+        missing=""
+        for p in {{ generator_packages | map('quote') | join(' ') }}; do
+          dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || missing="$missing $p"
+        done
+        if [ -n "$missing" ]; then
+          apt-get update -o Acquire::Languages=none
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $missing
+          echo "INSTALLED:$missing"
+        fi
+      args:
+        executable: /bin/sh
+      register: pkg_install
+      changed_when: "'INSTALLED:' in pkg_install.stdout"
+
+    # --- 4. DNS and time
+    - name: Check /etc/resolv.conf
+      ansible.builtin.stat:
+        path: /etc/resolv.conf
+      register: resolv
+
+    - name: Replace a symlinked /etc/resolv.conf with a plain file
+      ansible.builtin.file:
+        path: /etc/resolv.conf
+        state: absent
+      when: resolv.stat.islnk | default(false)
+
+    - name: Set DNS server (through the FortiGate)
+      ansible.builtin.copy:
+        dest: /etc/resolv.conf
+        mode: "0644"
+        content: |
+          # Managed by trafficgen
+          nameserver {{ gen_dns }}
+
+    - name: Disable public NTP pools
+      ansible.builtin.replace:
+        path: /etc/chrony/chrony.conf
+        regexp: '^(pool|server) '
+        replace: '#\1 '
+
+    - name: Use the manager as time server
+      ansible.builtin.copy:
+        dest: /etc/chrony/sources.d/trafficgen.sources
+        mode: "0644"
+        content: "server {{ manager_ip }} iburst\n"
+      register: chrony_conf
+
+    - name: Restart time sync (skipped by systemd inside containers, which use the host clock)
+      ansible.builtin.service:
+        name: chrony
+        state: restarted
+        enabled: true
+      when: chrony_conf is changed
+      failed_when: false
+
+    # --- 5. Key-based login, then turn off password login
+    - name: SSH folder for {{ ansible_user }}
+      ansible.builtin.file:
+        path: "~{{ ansible_user }}/.ssh"
+        state: directory
+        owner: "{{ ansible_user }}"
+        mode: "0700"
+
+    - name: Install the manager's SSH key
+      ansible.builtin.lineinfile:
+        path: "~{{ ansible_user }}/.ssh/authorized_keys"
+        line: "{{ manager_pubkey }}"
+        create: true
+        owner: "{{ ansible_user }}"
+        mode: "0600"
+
+    - name: Allow sudo without password for {{ ansible_user }}
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/trafficgen
+        mode: "0440"
+        content: "{{ ansible_user }} ALL=(ALL) NOPASSWD: ALL\n"
+        validate: /usr/sbin/visudo -cf %s
+
+    - name: Confirm key login works before turning off passwords
+      ansible.builtin.command: >-
+        ssh -i {{ ansible_ssh_private_key_file }} -o BatchMode=yes -o ConnectTimeout=10
+        -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+        {{ ansible_user }}@{{ ansible_host }} true
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+    - name: Turn off SSH password login
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/90-trafficgen.conf
+        mode: "0644"
+        content: |
+          # Managed by trafficgen: only the manager's key is accepted.
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+      register: sshd_conf
+
+    - name: Validate SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+
+    - name: Reload SSH
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded
+      when: sshd_conf is changed
+
+    # --- 6. Generator files and web page
+    - name: Generator folder
+      ansible.builtin.file:
+        path: /opt/trafficgen
+        state: directory
+        mode: "0755"
+
+    - name: Generator identity
+      ansible.builtin.copy:
+        dest: /opt/trafficgen/generator.json
+        mode: "0644"
+        content: "{{ identity | to_nice_json }}\n"
+      vars:
+        identity:
+          name: "{{ gen_name }}"
+          fortigate: "{{ gen_fortigate }}"
+          mgmt_ip: "{{ gen_mgmt_ip }}"
+          data_ip: "{{ gen_data_ip }}"
+          gateway: "{{ gen_gateway }}"
+          dns: "{{ gen_dns }}"
+          manager: "{{ manager_ip }}"
+          version: "{{ trafficgen_version }}"
+
+    - name: Test runner
+      ansible.builtin.copy:
+        src: ../generator/run.py
+        dest: /opt/trafficgen/run.py
+        mode: "0755"
+
+    # --- 7. Extra source IPs on the data interface (kept across reboots by a small service)
+    - name: Extra source IP script
+      ansible.builtin.copy:
+        src: ../generator/extra-ips.sh
+        dest: /opt/trafficgen/extra-ips.sh
+        mode: "0755"
+
+    - name: Extra source IP list
+      ansible.builtin.copy:
+        dest: /opt/trafficgen/extra-ips.conf
+        mode: "0644"
+        content: |
+          data {{ gen_data_ip }}
+          {% for ip in gen_extra_ips %}
+          {{ ip }}/{{ gen_data_prefix }}
+          {% endfor %}
+
+    - name: Extra source IP service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/trafficgen-extra-ips.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Traffic generator extra source IPs
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/opt/trafficgen/extra-ips.sh
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Enable the extra source IP service
+      ansible.builtin.systemd:
+        name: trafficgen-extra-ips
+        enabled: true
+        daemon_reload: true
+
+    - name: Apply extra source IPs now
+      ansible.builtin.command: /opt/trafficgen/extra-ips.sh
+      register: extra_ips_out
+      changed_when: true
+
+    - name: Generator web page
+      ansible.builtin.template:
+        src: templates/index.html.j2
+        dest: /var/www/html/index.html
+        mode: "0644"
+
+    - name: Web server running
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+    # --- 8. Self-test
+    - name: Self-test
+      ansible.builtin.shell: |
+        echo "web_page=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1/)"
+        echo "internet_http=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 https://wfurltest.fortiguard.com/wftest/52.html)"
+        echo "route_out=$(ip -4 route get 1.1.1.1 | head -1)"
+        {% if gen_extra_ips %}
+        echo "extra_ips=$(grep -vc '^data ' /opt/trafficgen/extra-ips.conf)"
+        echo "extra_ip_internet=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --interface {{ gen_extra_ips[0] }} https://wfurltest.fortiguard.com/wftest/52.html)"
+        {% endif %}
+      args:
+        executable: /bin/bash
+      register: selftest
+      changed_when: false
+
+    - name: Save result for the portal
+      ansible.builtin.copy:
+        dest: "{{ result_file }}"
+        mode: "0600"
+        content: "{{ result | to_nice_json }}"
+      vars:
+        result:
+          version: "{{ trafficgen_version }}"
+          os: "{{ ansible_distribution }} {{ ansible_distribution_version }}"
+          virtualization: "{{ ansible_virtualization_type | default('unknown') }}"
+          selftest: "{{ selftest.stdout }}"
+      delegate_to: localhost
+      become: false
